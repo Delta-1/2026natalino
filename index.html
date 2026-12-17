@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Árvore de Natal Interativa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,600;1,400&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 30%, #101b27 0%, #070b12 58%, #030508 100%);
+      font-family: 'Inter', sans-serif;
+      color: #f8fafc;
+      user-select: none;
+    }
+
+    #snowCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .scene {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      z-index: 5;
+      cursor: pointer;
+    }
+
+    /* SVG principal que recebe o zoom vetorial nítido */
+    #treeSvg {
+      width: min(98vw, 94vh);
+      height: min(98vw, 94vh);
+      max-width: 920px;
+      max-height: 920px;
+      overflow: visible;
+      transform-origin: center center;
+      transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+
+    /* Pisca-pisca das luzinhas */
+    .fairy-light {
+      animation: twinkle 2.4s ease-in-out infinite;
+    }
+    .fairy-light.d1 { animation-delay: 0.4s; animation-duration: 2.8s; }
+    .fairy-light.d2 { animation-delay: 0.9s; animation-duration: 2.1s; }
+    .fairy-light.d3 { animation-delay: 1.5s; animation-duration: 3.1s; }
+    .fairy-light.d4 { animation-delay: 2.0s; animation-duration: 2.5s; }
+
+    @keyframes twinkle {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 1; }
+    }
+
+    /* Brilho suave da estrela */
+    .star-halo {
+      animation: starPulse 3s ease-in-out infinite;
+      transform-origin: 400px 102px;
+    }
+    @keyframes starPulse {
+      0%, 100% { opacity: 0.55; transform: scale(0.95); }
+      50% { opacity: 0.95; transform: scale(1.08); }
+    }
+
+    /* Enfeites clicáveis */
+    .ornament {
+      cursor: pointer;
+      outline: none;
+    }
+
+    .ornament-body {
+      transition: filter 0.3s ease;
+    }
+
+    .ornament:hover .ornament-body {
+      filter: brightness(1.16);
+    }
+
+    /* Texto gravado diretamente dentro da estrela e das bolas */
+    .ornament-label {
+      opacity: 0;
+      transition: opacity 0.45s ease 0.25s;
+      pointer-events: none;
+    }
+
+    .ornament.active .ornament-label {
+      opacity: 1;
+    }
+
+    .ornament.active .ornament-label.interactive {
+      pointer-events: auto;
+    }
+
+    /* Input embutido dentro do enfeite 2 (quiz 2 + 2 =) */
+    .math-quiz-wrap {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: #2e1500;
+      font-family: 'Inter', sans-serif;
+      line-height: 1.15;
+    }
+
+    .math-prompt {
+      font-family: 'Playfair Display', serif;
+      font-size: 5px;
+      font-weight: 600;
+      margin-bottom: 1.5px;
+    }
+
+    .math-input {
+      width: 12px;
+      height: 8.5px;
+      border: 0.6px solid rgba(46, 21, 0, 0.55);
+      border-radius: 1.8px;
+      background: rgba(255, 251, 235, 0.72);
+      color: #2e1500;
+      font-size: 5px;
+      font-weight: 700;
+      text-align: center;
+      outline: none;
+      padding: 0;
+      -moz-appearance: textfield;
+      box-shadow: inset 0 0.4px 1px rgba(0, 0, 0, 0.12);
+    }
+
+    .math-input::-webkit-outer-spin-button,
+    .math-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .math-feedback {
+      font-size: 2.3px;
+      font-style: italic;
+      margin-top: 1.4px;
+      min-height: 3px;
+      color: #4a2000;
+    }
+
+    .math-success-title {
+      font-family: 'Playfair Display', serif;
+      font-size: 5.2px;
+      font-weight: 600;
+      color: #2e1500;
+    }
+
+    .math-success-sub {
+      font-size: 2.45px;
+      font-style: italic;
+      color: #3f1e02;
+      margin-top: 1.5px;
+      line-height: 1.15;
+    }
+
+    /* Instrução no topo */
+    .top-pill {
+      position: fixed;
+      top: 1.15rem;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      padding: 0.6rem 1.35rem;
+      border-radius: 9999px;
+      background: rgba(8, 12, 20, 0.72);
+      border: 1px solid rgba(254, 240, 138, 0.25);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+
+    .top-pill.dimmed {
+      opacity: 0.35;
+    }
+
+    /* Dica discreta embaixo quando está com zoom */
+    .bottom-hint {
+      position: fixed;
+      bottom: 1.35rem;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      padding: 0.5rem 1.2rem;
+      border-radius: 9999px;
+      background: rgba(8, 12, 20, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: rgba(248, 250, 252, 0.85);
+      font-size: 0.78rem;
+      letter-spacing: 0.03em;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+
+    .bottom-hint.visible {
+      opacity: 1;
+    }
+
+    /* Botão minimalista de som no canto superior direito */
+    .sound-btn {
+      position: fixed;
+      top: 1.15rem;
+      right: 1.15rem;
+      z-index: 40;
+      width: 42px;
+      height: 42px;
+      border-radius: 9999px;
+      background: rgba(8, 12, 20, 0.72);
+      border: 1px solid rgba(254, 240, 138, 0.25);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fef3c7;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      transition: background 0.25s ease, transform 0.2s ease, border-color 0.25s ease;
+    }
+
+    .sound-btn:hover {
+      background: rgba(254, 240, 138, 0.15);
+      border-color: rgba(254, 240, 138, 0.45);
+      transform: scale(1.06);
+    }
+
+    .sound-btn:active {
+      transform: scale(0.96);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Neve leve em canvas -->
+  <canvas id="snowCanvas"></canvas>
+
+  <!-- Pílula de instrução no topo -->
+  <header id="topPill" class="top-pill">
+    <p class="text-xs sm:text-sm tracking-wide text-amber-100 font-light">
+      Clique em algum enfeite da árvore
+    </p>
+  </header>
+
+  <!-- Botão de ligar/desligar som -->
+  <button id="soundBtn" type="button" class="sound-btn" aria-label="Alternar som" title="Som">
+    <svg id="iconSoundOn" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+    </svg>
+    <svg id="iconSoundOff" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <line x1="23" y1="9" x2="17" y2="15"></line>
+      <line x1="17" y1="9" x2="23" y2="15"></line>
+    </svg>
+  </button>
+
+  <!-- Palco interativo com a árvore em SVG vetorial -->
+  <main id="scene" class="scene">
+    <svg id="treeSvg" viewBox="0 0 800 820" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Árvore de Natal Interativa">
+      <defs>
+        <!-- Gradientes dos ramos da árvore -->
+        <linearGradient id="pineDark" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#14532d" />
+          <stop offset="100%" stop-color="#062818" />
+        </linearGradient>
+        <linearGradient id="pineMid" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#1f7a44" />
+          <stop offset="100%" stop-color="#0b3d24" />
+        </linearGradient>
+        <linearGradient id="pineLight" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#2e9956" />
+          <stop offset="100%" stop-color="#125632" />
+        </linearGradient>
+
+        <!-- Tronco -->
+        <linearGradient id="trunkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#2d1b10" />
+          <stop offset="45%" stop-color="#5c3a21" />
+          <stop offset="100%" stop-color="#26160c" />
+        </linearGradient>
+
+        <!-- Estrela dourada -->
+        <radialGradient id="starGrad" cx="45%" cy="40%" r="60%">
+          <stop offset="0%" stop-color="#fffbeb" />
+          <stop offset="45%" stop-color="#fcd34d" />
+          <stop offset="85%" stop-color="#d97706" />
+          <stop offset="100%" stop-color="#92400e" />
+        </radialGradient>
+
+        <radialGradient id="starHaloGrad" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="rgba(254, 240, 138, 0.72)" />
+          <stop offset="50%" stop-color="rgba(251, 191, 36, 0.22)" />
+          <stop offset="100%" stop-color="rgba(251, 191, 36, 0)" />
+        </radialGradient>
+
+        <!-- Gradientes das bolas -->
+        <radialGradient id="baubleRed" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#fca5a5" />
+          <stop offset="28%" stop-color="#dc2626" />
+          <stop offset="78%" stop-color="#991b1b" />
+          <stop offset="100%" stop-color="#450a0a" />
+        </radialGradient>
+
+        <radialGradient id="baubleGold" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#fef9c3" />
+          <stop offset="30%" stop-color="#f59e0b" />
+          <stop offset="80%" stop-color="#b45309" />
+          <stop offset="100%" stop-color="#451a03" />
+        </radialGradient>
+
+        <radialGradient id="baubleTeal" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#99f6e4" />
+          <stop offset="30%" stop-color="#0d9488" />
+          <stop offset="80%" stop-color="#115e59" />
+          <stop offset="100%" stop-color="#042f2e" />
+        </radialGradient>
+
+        <!-- Guirlanda dourada -->
+        <linearGradient id="garlandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#b45309" />
+          <stop offset="50%" stop-color="#fde047" />
+          <stop offset="100%" stop-color="#b45309" />
+        </linearGradient>
+
+        <!-- Sombra no chão -->
+        <radialGradient id="groundShadow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="rgba(0,0,0,0.65)" />
+          <stop offset="100%" stop-color="rgba(0,0,0,0)" />
+        </radialGradient>
+      </defs>
+
+      <!-- Sombra sob a árvore -->
+      <ellipse cx="400" cy="755" rx="220" ry="26" fill="url(#groundShadow)" />
+
+      <!-- Tronco -->
+      <rect x="368" y="670" width="64" height="84" rx="10" fill="url(#trunkGrad)" />
+
+      <!-- Camadas da árvore (base até o topo) -->
+      <g>
+        <!-- Camada 5 (base mais larga) -->
+        <path d="M400 475 C475 565, 575 630, 650 676 C560 698, 480 692, 400 706 C320 692, 240 698, 150 676 C225 630, 325 565, 400 475 Z" fill="url(#pineDark)" />
+        <path d="M400 462 C465 545, 555 606, 622 650 C540 668, 465 660, 400 676 C335 660, 260 668, 178 650 C245 606, 335 545, 400 462 Z" fill="url(#pineMid)" />
+
+        <!-- Camada 4 -->
+        <path d="M400 375 C468 455, 548 518, 608 560 C528 576, 465 570, 400 584 C335 570, 272 576, 192 560 C252 518, 332 455, 400 375 Z" fill="url(#pineDark)" />
+        <path d="M400 364 C458 438, 532 496, 582 536 C512 550, 458 544, 400 558 C342 544, 288 550, 218 536 C268 496, 342 438, 400 364 Z" fill="url(#pineMid)" />
+
+        <!-- Camada 3 -->
+        <path d="M400 280 C456 350, 520 404, 566 444 C500 458, 452 452, 400 464 C348 452, 300 458, 234 444 C280 404, 344 350, 400 280 Z" fill="url(#pineDark)" />
+        <path d="M400 270 C448 336, 505 384, 544 422 C486 434, 444 428, 400 440 C356 428, 314 434, 256 422 C295 384, 352 336, 400 270 Z" fill="url(#pineLight)" />
+
+        <!-- Camada 2 -->
+        <path d="M400 198 C444 256, 492 300, 528 334 C476 346, 438 340, 400 352 C362 340, 324 346, 272 334 C308 300, 356 256, 400 198 Z" fill="url(#pineDark)" />
+        <path d="M400 188 C438 242, 480 284, 508 314 C462 324, 430 318, 400 328 C370 318, 338 324, 292 314 C320 284, 362 242, 400 188 Z" fill="url(#pineLight)" />
+
+        <!-- Camada 1 (topo) -->
+        <path d="M400 120 C428 166, 458 202, 482 232 C446 240, 422 236, 400 244 C378 236, 354 240, 318 232 C342 202, 372 166, 400 120 Z" fill="url(#pineLight)" />
+      </g>
+
+      <!-- Guirlanda dourada -->
+      <g fill="none" stroke="url(#garlandGrad)" stroke-width="5.5" stroke-linecap="round" opacity="0.88">
+        <path d="M336 226 Q405 268 470 236" />
+        <path d="M292 316 Q400 382 508 326" />
+        <path d="M242 426 Q405 516 558 438" />
+        <path d="M196 548 Q400 656 600 560" />
+      </g>
+
+      <!-- Luzinhas pisca-pisca -->
+      <g>
+        <circle class="fairy-light" cx="355" cy="215" r="4.5" fill="#fef08a" />
+        <circle class="fairy-light d2" cx="442" cy="220" r="4" fill="#fde68a" />
+        <circle class="fairy-light d1" cx="315" cy="306" r="4.5" fill="#fef9c3" />
+        <circle class="fairy-light d3" cx="402" cy="336" r="5" fill="#fde047" />
+        <circle class="fairy-light d4" cx="486" cy="312" r="4.5" fill="#fef08a" />
+        <circle class="fairy-light d2" cx="270" cy="408" r="4.5" fill="#fde68a" />
+        <circle class="fairy-light" cx="362" cy="452" r="4.5" fill="#fef08a" />
+        <circle class="fairy-light d3" cx="458" cy="442" r="5" fill="#fef9c3" />
+        <circle class="fairy-light d1" cx="534" cy="418" r="4.5" fill="#fde047" />
+        <circle class="fairy-light d4" cx="226" cy="534" r="5" fill="#fef08a" />
+        <circle class="fairy-light d2" cx="322" cy="566" r="4.5" fill="#fde68a" />
+        <circle class="fairy-light" cx="430" cy="586" r="5" fill="#fef9c3" />
+        <circle class="fairy-light d3" cx="566" cy="542" r="4.5" fill="#fde047" />
+        <circle class="fairy-light d1" cx="245" cy="648" r="5" fill="#fef08a" />
+        <circle class="fairy-light d4" cx="395" cy="662" r="5" fill="#fde047" />
+        <circle class="fairy-light d2" cx="552" cy="642" r="4.5" fill="#fef9c3" />
+      </g>
+
+      <!-- ESTRELA DO TOPO (clicável com texto direto dentro dela) -->
+      <g class="ornament" data-id="estrela" data-cx="400" data-cy="102" data-scale="5.8" tabindex="0" role="button" aria-label="Estrela do topo">
+        <circle class="star-halo" cx="400" cy="102" r="64" fill="url(#starHaloGrad)" />
+        <polygon class="ornament-body" points="400,44 416,84 459,86 425,112 436,154 400,130 364,154 375,112 341,86 384,84" fill="url(#starGrad)" stroke="#fef3c7" stroke-width="1.5" stroke-linejoin="round" />
+        <g class="ornament-label" text-anchor="middle">
+          <text x="400" y="99" fill="#3b1d00" font-family="Playfair Display, serif" font-size="6.2" font-weight="600">Você brilha muito.</text>
+          <text x="400" y="109" fill="#4a2600" font-family="Inter, sans-serif" font-size="4.0" font-style="italic">Porque tá me tendo como amigo</text>
+        </g>
+      </g>
+
+      <!-- ENFEITE 1 (Bola vermelha superior) -->
+      <g class="ornament" data-id="enfeite1" data-cx="350" data-cy="275" data-scale="7.6" tabindex="0" role="button" aria-label="Enfeite 1">
+        <rect x="345" y="247" width="10" height="7" rx="2" fill="#d97706" />
+        <circle class="ornament-body" cx="350" cy="275" r="24" fill="url(#baubleRed)" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+        <ellipse cx="342" cy="265" rx="6" ry="4" fill="rgba(255,255,255,0.32)" transform="rotate(-25 342 265)" />
+        <g class="ornament-label" text-anchor="middle">
+          <text x="350" y="272.5" fill="#fff8eb" font-family="Playfair Display, serif" font-size="4.0" font-weight="600">Sua amizade vale ouro.</text>
+          <text x="350" y="279.5" fill="#fde68a" font-family="Inter, sans-serif" font-size="2.7" font-style="italic">A minha então, nem se fala</text>
+        </g>
+      </g>
+
+      <!-- ENFEITE 2 (Bola dourada superior direita - Quiz interativo 2 + 2 =) -->
+      <g class="ornament" data-id="enfeite2" data-cx="458" data-cy="296" data-scale="7.6" tabindex="0" role="button" aria-label="Enfeite 2">
+        <rect x="453" y="268" width="10" height="7" rx="2" fill="#92400e" />
+        <circle class="ornament-body" cx="458" cy="296" r="24" fill="url(#baubleGold)" stroke="rgba(255,255,255,0.26)" stroke-width="1" />
+        <ellipse cx="450" cy="286" rx="6" ry="4" fill="rgba(255,255,255,0.38)" transform="rotate(-25 450 286)" />
+        <foreignObject class="ornament-label interactive" x="436" y="274" width="44" height="44">
+          <div xmlns="http://www.w3.org/1999/xhtml" class="math-quiz-wrap" id="mathQuizWrap">
+            <div class="math-prompt">2 + 2 =</div>
+            <input
+              id="mathInput"
+              class="math-input"
+              type="number"
+              inputmode="numeric"
+              autocomplete="off"
+              aria-label="Digite o resultado de 2 mais 2"
+            />
+            <div id="mathFeedback" class="math-feedback"></div>
+          </div>
+        </foreignObject>
+      </g>
+
+      <!-- ENFEITE 3 (Bola verde/teal meio esquerda) -->
+      <g class="ornament" data-id="enfeite3" data-cx="306" data-cy="392" data-scale="7.2" tabindex="0" role="button" aria-label="Enfeite 3">
+        <rect x="301" y="362" width="10" height="7" rx="2" fill="#d97706" />
+        <circle class="ornament-body" cx="306" cy="392" r="26" fill="url(#baubleTeal)" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+        <ellipse cx="297" cy="381" rx="6.5" ry="4" fill="rgba(255,255,255,0.3)" transform="rotate(-25 297 381)" />
+        <g class="ornament-label" text-anchor="middle">
+          <text x="306" y="388.5" fill="#f0fdfa" font-family="Playfair Display, serif" font-size="3.9" font-weight="600">Sobrevivemos a</text>
+          <text x="306" y="393.5" fill="#f0fdfa" font-family="Playfair Display, serif" font-size="3.9" font-weight="600">mais um ano.</text>
+          <text x="306" y="400" fill="#ccfbf1" font-family="Inter, sans-serif" font-size="2.65" font-style="italic">A seleção natural tá dormindo</text>
+        </g>
+      </g>
+
+      <!-- ENFEITE 4 (Bola vermelha centro) -->
+      <g class="ornament" data-id="enfeite4" data-cx="412" data-cy="416" data-scale="7.0" tabindex="0" role="button" aria-label="Enfeite 4">
+        <rect x="407" y="384" width="10" height="7" rx="2" fill="#d97706" />
+        <circle class="ornament-body" cx="412" cy="416" r="27" fill="url(#baubleRed)" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+        <ellipse cx="403" cy="404" rx="7" ry="4.5" fill="rgba(255,255,255,0.3)" transform="rotate(-25 403 404)" />
+        <g class="ornament-label" text-anchor="middle">
+          <text x="412" y="413" fill="#fff8eb" font-family="Playfair Display, serif" font-size="4.2" font-weight="600">Obrigado por não ser</text>
+          <text x="412" y="420.5" fill="#fde68a" font-family="Inter, sans-serif" font-size="2.75" font-style="italic">mais um boleto na minha vida</text>
+        </g>
+      </g>
+
+      <!-- ENFEITE 5 (Bola dourada direita) -->
+      <g class="ornament" data-id="enfeite5" data-cx="504" data-cy="486" data-scale="7.0" tabindex="0" role="button" aria-label="Enfeite 5">
+        <rect x="499" y="454" width="10" height="7" rx="2" fill="#92400e" />
+        <circle class="ornament-body" cx="504" cy="486" r="27" fill="url(#baubleGold)" stroke="rgba(255,255,255,0.26)" stroke-width="1" />
+        <ellipse cx="495" cy="474" rx="7" ry="4.5" fill="rgba(255,255,255,0.38)" transform="rotate(-25 495 474)" />
+        <g class="ornament-label" text-anchor="middle">
+          <text x="504" y="483" fill="#2e1500" font-family="Playfair Display, serif" font-size="4.3" font-weight="600">Que em 2027 a gente</text>
+          <text x="504" y="490.5" fill="#3f1e02" font-family="Inter, sans-serif" font-size="2.95" font-style="italic">continue acima da média</text>
+        </g>
+      </g>
+
+      <!-- ENFEITE 6 (Bola vermelha inferior esquerda) -->
+      <g class="ornament" data-id="enfeite6" data-cx="296" data-cy="592" data-scale="6.8" tabindex="0" role="button" aria-label="Enfeite 6">
+        <rect x="291" y="559" width="10" height="7" rx="2" fill="#d97706" />
+        <circle class="ornament-body" cx="296" cy="592" r="28" fill="url(#baubleRed)" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+        <ellipse cx="286" cy="580" rx="7" ry="4.5" fill="rgba(255,255,255,0.32)" transform="rotate(-25 286 580)" />
+        <g class="ornament-label" text-anchor="middle">
+          <text x="296" y="589" fill="#fff8eb" font-family="Playfair Display, serif" font-size="4.25" font-weight="600">Se você clicou até aqui,</text>
+          <text x="296" y="596.5" fill="#fde68a" font-family="Inter, sans-serif" font-size="2.95" font-style="italic">já provou ter bom gosto</text>
+        </g>
+      </g>
+
+      <!-- ENFEITE 7 (Bola verde/teal inferior direita) -->
+      <g class="ornament" data-id="enfeite7" data-cx="492" data-cy="616" data-scale="6.8" tabindex="0" role="button" aria-label="Enfeite 7">
+        <rect x="487" y="583" width="10" height="7" rx="2" fill="#d97706" />
+        <circle class="ornament-body" cx="492" cy="616" r="28" fill="url(#baubleTeal)" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+        <ellipse cx="482" cy="604" rx="7" ry="4.5" fill="rgba(255,255,255,0.3)" transform="rotate(-25 482 604)" />
+        <g class="ornament-label" text-anchor="middle">
+          <text x="492" y="611.5" fill="#f0fdfa" font-family="Playfair Display, serif" font-size="5.0" font-weight="600">Feliz Natal!</text>
+          <text x="492" y="618.5" fill="#ccfbf1" font-family="Inter, sans-serif" font-size="2.65" font-style="italic">Sucesso, saúde e pouca</text>
+          <text x="492" y="622.5" fill="#ccfbf1" font-family="Inter, sans-serif" font-size="2.65" font-style="italic">dor de cabeça</text>
+        </g>
+      </g>
+    </svg>
+  </main>
+
+  <!-- Dica discreta inferior ao dar zoom -->
+  <div id="bottomHint" class="bottom-hint">
+    Toque em qualquer lugar para voltar
+  </div>
+
+  <script>
+    const scene = document.getElementById("scene");
+    const treeSvg = document.getElementById("treeSvg");
+    const ornaments = document.querySelectorAll(".ornament");
+    const topPill = document.getElementById("topPill");
+    const bottomHint = document.getElementById("bottomHint");
+    const soundBtn = document.getElementById("soundBtn");
+    const iconSoundOn = document.getElementById("iconSoundOn");
+    const iconSoundOff = document.getElementById("iconSoundOff");
+    const mathQuizWrap = document.getElementById("mathQuizWrap");
+    const mathInput = document.getElementById("mathInput");
+    const mathFeedback = document.getElementById("mathFeedback");
+
+    let activeOrnament = null;
+    let mathSolved = false;
+    let audioCtx = null;
+    let masterGain = null;
+    let isMuted = false;
+    let musicStarted = false;
+    let musicTimer = null;
+    let noteIndex = 0;
+
+    // Motivo suave de caixinha de música ("Jingle Bells")
+    const melody = [
+      { f: 659.25, d: 0.35 }, { f: 659.25, d: 0.35 }, { f: 659.25, d: 0.7 },
+      { f: 659.25, d: 0.35 }, { f: 659.25, d: 0.35 }, { f: 659.25, d: 0.7 },
+      { f: 659.25, d: 0.35 }, { f: 783.99, d: 0.35 }, { f: 523.25, d: 0.45 }, { f: 587.33, d: 0.25 }, { f: 659.25, d: 0.9 },
+      { f: 698.46, d: 0.35 }, { f: 698.46, d: 0.35 }, { f: 698.46, d: 0.45 }, { f: 698.46, d: 0.25 },
+      { f: 698.46, d: 0.35 }, { f: 659.25, d: 0.35 }, { f: 659.25, d: 0.35 }, { f: 659.25, d: 0.25 },
+      { f: 659.25, d: 0.35 }, { f: 587.33, d: 0.35 }, { f: 587.33, d: 0.35 }, { f: 659.25, d: 0.35 }, { f: 587.33, d: 0.65 }, { f: 783.99, d: 0.65 }
+    ];
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        audioCtx = new AudioContextClass();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = isMuted ? 0 : 0.35;
+        masterGain.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      if (!musicStarted && audioCtx) {
+        musicStarted = true;
+        scheduleNextNote();
+      }
+    }
+
+    function playCelestaNote(freq, duration, volume = 0.08) {
+      if (!audioCtx || !masterGain || isMuted) return;
+      const now = audioCtx.currentTime;
+
+      const osc = audioCtx.createOscillator();
+      const harmonic = audioCtx.createOscillator();
+      const noteGain = audioCtx.createGain();
+
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now);
+
+      harmonic.type = "triangle";
+      harmonic.frequency.setValueAtTime(freq * 2, now);
+
+      const hGain = audioCtx.createGain();
+      hGain.gain.value = 0.22;
+
+      noteGain.gain.setValueAtTime(0.0001, now);
+      noteGain.gain.exponentialRampToValueAtTime(volume, now + 0.025);
+      noteGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.55, duration * 1.6));
+
+      osc.connect(noteGain);
+      harmonic.connect(hGain);
+      hGain.connect(noteGain);
+      noteGain.connect(masterGain);
+
+      osc.start(now);
+      harmonic.start(now);
+      osc.stop(now + Math.max(0.6, duration * 1.7));
+      harmonic.stop(now + Math.max(0.6, duration * 1.7));
+    }
+
+    function scheduleNextNote() {
+      const note = melody[noteIndex];
+      if (!isMuted) {
+        playCelestaNote(note.f, note.d, 0.075);
+      }
+      noteIndex = (noteIndex + 1) % melody.length;
+      musicTimer = setTimeout(scheduleNextNote, note.d * 1000 + 80);
+    }
+
+    // Som mágico de brilho ao dar zoom no enfeite
+    function playZoomInSound() {
+      initAudio();
+      if (!audioCtx || isMuted) return;
+      const sparkleNotes = [587.33, 880, 1174.66, 1567.98];
+      sparkleNotes.forEach((f, i) => {
+        setTimeout(() => playCelestaNote(f, 0.55, 0.12), i * 55);
+      });
+    }
+
+    // Som suave ao voltar para a árvore inteira
+    function playZoomOutSound() {
+      if (!audioCtx || isMuted) return;
+      const softNotes = [987.77, 783.99, 587.33];
+      softNotes.forEach((f, i) => {
+        setTimeout(() => playCelestaNote(f, 0.38, 0.08), i * 45);
+      });
+    }
+
+    // Som alegre ao acertar o desafio 2 + 2
+    function playSuccessChime() {
+      initAudio();
+      if (!audioCtx || isMuted) return;
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      notes.forEach((f, i) => {
+        setTimeout(() => playCelestaNote(f, 0.5, 0.14), i * 70);
+      });
+    }
+
+    function updateSoundIcon() {
+      if (isMuted) {
+        iconSoundOn.classList.add("hidden");
+        iconSoundOff.classList.remove("hidden");
+      } else {
+        iconSoundOn.classList.remove("hidden");
+        iconSoundOff.classList.add("hidden");
+      }
+    }
+
+    soundBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      isMuted = !isMuted;
+      initAudio();
+      if (masterGain) {
+        masterGain.gain.setTargetAtTime(isMuted ? 0 : 0.35, audioCtx.currentTime, 0.08);
+      }
+      updateSoundIcon();
+    });
+
+    /* ===========================
+       Zoom direto nos enfeites
+       =========================== */
+    function resetView() {
+      if (!activeOrnament) return;
+      playZoomOutSound();
+      activeOrnament.classList.remove("active");
+      activeOrnament = null;
+      treeSvg.style.transform = "translate(0%, 0%) scale(1)";
+      topPill.classList.remove("dimmed");
+      bottomHint.classList.remove("visible");
+    }
+
+    function zoomToOrnament(el) {
+      if (activeOrnament === el) {
+        resetView();
+        return;
+      }
+
+      if (activeOrnament) {
+        activeOrnament.classList.remove("active");
+      }
+
+      activeOrnament = el;
+      const cx = parseFloat(el.dataset.cx);
+      const cy = parseFloat(el.dataset.cy);
+      const scale = parseFloat(el.dataset.scale) || 7;
+
+      // Centraliza exatamente no centro do viewBox (400, 410)
+      const translateX = ((400 - cx) / 800) * 100 * scale;
+      const translateY = ((410 - cy) / 820) * 100 * scale;
+
+      treeSvg.style.transform = `translate(${translateX}%, ${translateY}%) scale(${scale})`;
+      el.classList.add("active");
+      topPill.classList.add("dimmed");
+      bottomHint.classList.add("visible");
+      playZoomInSound();
+
+      // Abre o teclado automaticamente ao dar zoom no enfeite 2 (se ainda não foi resolvido)
+      if (el.dataset.id === "enfeite2" && !mathSolved && mathInput) {
+        setTimeout(() => {
+          mathInput.focus();
+        }, 320);
+      }
+    }
+
+    function checkMathAnswer() {
+      if (mathSolved || !mathInput) return;
+      const value = mathInput.value.trim();
+      if (!value) {
+        mathFeedback.textContent = "";
+        return;
+      }
+
+      if (value === "4") {
+        mathSolved = true;
+        playSuccessChime();
+        mathQuizWrap.innerHTML =
+          '<div class="math-success-title">Parabéns!</div>' +
+          '<div class="math-success-sub">Pelo menos você é um<br/>Homo sapiens inteligente.</div>';
+      } else {
+        mathFeedback.textContent = "Tenta de novo, Homo sapiens.";
+      }
+    }
+
+    if (mathInput) {
+      mathInput.addEventListener("click", (e) => {
+        e.stopPropagation();
+      });
+      mathInput.addEventListener("touchstart", (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+      mathInput.addEventListener("input", checkMathAnswer);
+      mathInput.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          checkMathAnswer();
+        }
+      });
+    }
+
+    ornaments.forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        zoomToOrnament(el);
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          zoomToOrnament(el);
+        }
+      });
+    });
+
+    scene.addEventListener("click", () => {
+      initAudio();
+      if (activeOrnament) {
+        resetView();
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && activeOrnament) {
+        resetView();
+      }
+    });
+
+    /* ===========================
+       Neve leve em Canvas
+       =========================== */
+    const canvas = document.getElementById("snowCanvas");
+    const ctx = canvas.getContext("2d");
+    let snowflakes = [];
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+
+    function createSnowflakes() {
+      const count = Math.min(60, Math.floor((window.innerWidth * window.innerHeight) / 17000));
+      snowflakes = Array.from({ length: count }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: Math.random() * 1.9 + 0.6,
+        vy: Math.random() * 0.55 + 0.25,
+        vx: Math.random() * 0.25 - 0.125,
+        o: Math.random() * 0.55 + 0.2
+      }));
+    }
+
+    function animateSnow() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const f of snowflakes) {
+        f.y += f.vy;
+        f.x += f.vx + Math.sin(f.y * 0.012) * 0.15;
+        if (f.y > canvas.height + 5) {
+          f.y = -5;
+          f.x = Math.random() * canvas.width;
+        }
+        if (f.x > canvas.width + 5) f.x = -5;
+        if (f.x < -5) f.x = canvas.width + 5;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 253, 245, ${f.o})`;
+        ctx.fill();
+      }
+      requestAnimationFrame(animateSnow);
+    }
+
+    window.addEventListener("load", () => {
+      resizeCanvas();
+      createSnowflakes();
+      animateSnow();
+    });
+
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      createSnowflakes();
+    });
+  </script>
+</body>
+</html>
